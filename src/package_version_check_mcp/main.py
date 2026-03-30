@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import subprocess
+from typing import Optional
 
 from fastmcp import FastMCP
 from starlette.requests import Request
@@ -32,7 +33,10 @@ async def health_check(request: Request) -> JSONResponse:
 
 
 @mcp.tool()
-async def get_latest_package_versions(packages: list[PackageVersionRequest]) -> GetLatestVersionsResponse:
+async def get_latest_package_versions(
+    packages: list[PackageVersionRequest],
+    cooldown_days: Optional[int] = None,
+) -> GetLatestVersionsResponse:
     """Get the latest versions of packages from various ecosystems.
 
     This tool fetches the latest version information for packages from NPM, PyPI, NuGet, Maven/Gradle, Go modules,
@@ -59,6 +63,11 @@ async def get_latest_package_versions(packages: list[PackageVersionRequest]) -> 
             - version_hint: (optional) For Docker and Helm OCI, used as a tag compatibility hint (e.g., "1.2-alpine")
               to find the latest tag matching the same suffix pattern.
               For NPM/PyPI/NuGet/Maven/ChartMuseum/Go/PHP/RubyGems/Rust/Swift/Dart, not used.
+        cooldown_days: Optional number of days for the cooldown period.
+            When provided, returns the highest version that was published at least this many
+            days ago, rather than the absolute latest. This gives time for the community to
+            flag problems with new releases. Not all ecosystems support cooldown -- unsupported
+            ecosystems will return the latest version with cooldown_applied=False in the result.
 
     Returns:
         GetLatestVersionsResponse containing:
@@ -68,6 +77,10 @@ async def get_latest_package_versions(packages: list[PackageVersionRequest]) -> 
                 - latest_version: The latest version number (e.g., "1.2.4") or Docker tag
                 - digest: (optional) Package digest/hash if available
                 - published_on: (optional) Publication date if available
+                - cooldown_applied: (optional) True if cooldown was applied, False if requested
+                  but not supported for this ecosystem, None if not requested
+                - actual_latest_version: (optional) The true latest version when cooldown shifted
+                  the result
             - lookup_errors: List of errors that occurred during lookup with:
                 - ecosystem: The package ecosystem (as provided)
                 - package_name: The package name (as provided)
@@ -94,7 +107,7 @@ async def get_latest_package_versions(packages: list[PackageVersionRequest]) -> 
     """
     # Fetch all package versions concurrently
     results = await asyncio.gather(
-        *[fetch_package_version(req) for req in packages],
+        *[fetch_package_version(req, cooldown_days=cooldown_days) for req in packages],
         return_exceptions=False,
     )
 
