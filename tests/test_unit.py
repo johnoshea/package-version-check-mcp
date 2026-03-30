@@ -687,3 +687,102 @@ def test_package_version_result_cooldown_fields_set():
     )
     assert result.cooldown_applied is True
     assert result.actual_latest_version == "4.18.2"
+
+
+from datetime import date
+
+from package_version_check_mcp.get_latest_package_versions_pkg.dispatcher import select_cooled_down_version
+
+
+def test_select_cooled_down_version_basic():
+    """Returns the highest version published on or before the cutoff date."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-01-01T00:00:00Z"),
+        VersionHistoryEntry(version="1.1.0", published_on="2026-02-01T00:00:00Z"),
+        VersionHistoryEntry(version="1.2.0", published_on="2026-03-01T00:00:00Z"),
+        VersionHistoryEntry(version="1.3.0", published_on="2026-03-20T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "1.2.0"
+
+
+def test_select_cooled_down_version_security_backport():
+    """Higher version is preferred over a more recently published lower version."""
+    history = [
+        VersionHistoryEntry(version="2.0.0", published_on="2026-03-10T00:00:00Z"),
+        VersionHistoryEntry(version="1.9.1", published_on="2026-03-14T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "2.0.0"
+
+
+def test_select_cooled_down_version_no_versions_before_cutoff():
+    """Returns None when all versions are after the cutoff."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-03-20T00:00:00Z"),
+        VersionHistoryEntry(version="1.1.0", published_on="2026-03-25T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is None
+
+
+def test_select_cooled_down_version_all_before_cutoff():
+    """Returns the highest version when all are before the cutoff."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-01-01T00:00:00Z"),
+        VersionHistoryEntry(version="2.0.0", published_on="2026-02-01T00:00:00Z"),
+        VersionHistoryEntry(version="1.5.0", published_on="2026-01-15T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "2.0.0"
+
+
+def test_select_cooled_down_version_single_entry():
+    """Returns the single version when it is before the cutoff."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-01-01T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "1.0.0"
+
+
+def test_select_cooled_down_version_empty_history():
+    """Returns None for empty history."""
+    result = select_cooled_down_version([], date(2026, 3, 15))
+    assert result is None
+
+
+def test_select_cooled_down_version_date_only_format():
+    """Handles published_on as date-only string (no time component)."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-01-01"),
+        VersionHistoryEntry(version="1.1.0", published_on="2026-03-10"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "1.1.0"
+
+
+def test_select_cooled_down_version_exact_cutoff_date():
+    """A version published exactly on the cutoff date is included."""
+    history = [
+        VersionHistoryEntry(version="1.0.0", published_on="2026-03-15T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "1.0.0"
+
+
+def test_select_cooled_down_version_unparseable_version_skipped():
+    """Versions that can't be parsed are skipped, not an error."""
+    history = [
+        VersionHistoryEntry(version="invalid-version", published_on="2026-01-01T00:00:00Z"),
+        VersionHistoryEntry(version="1.0.0", published_on="2026-02-01T00:00:00Z"),
+    ]
+    result = select_cooled_down_version(history, date(2026, 3, 15))
+    assert result is not None
+    assert result.version == "1.0.0"

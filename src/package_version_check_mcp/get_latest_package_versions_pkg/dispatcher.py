@@ -1,6 +1,8 @@
 """Main dispatcher for fetching package versions across different ecosystems."""
 
 import os
+from datetime import date, datetime
+from typing import Optional
 
 import httpx
 from cachetools import TTLCache
@@ -21,7 +23,8 @@ from .fetchers import (
     fetch_swift_version,
     fetch_dart_version,
 )
-from .structs import PackageVersionResult, PackageVersionRequest, PackageVersionError, Ecosystem
+from .structs import PackageVersionResult, PackageVersionRequest, PackageVersionError, Ecosystem, VersionHistoryEntry
+from ..utils.version_parser import Version, InvalidVersion
 
 # Cache configuration
 # Default: Disabled
@@ -119,3 +122,66 @@ async def fetch_package_version(
         if CACHE_ENABLED:
             _version_cache[cache_key] = result
         return result
+
+
+def select_cooled_down_version(
+    history: list[VersionHistoryEntry],
+    cutoff_date: date,
+) -> Optional[VersionHistoryEntry]:
+    """Select the highest version published on or before the cutoff date.
+
+    Parses each entry's published_on as an ISO 8601 date or datetime (truncated
+    to date). Compares versions using the project's Version parser, falling back
+    to string comparison for unparseable versions.
+
+    Args:
+        history: List of version history entries with version strings and dates.
+        cutoff_date: The latest acceptable publication date (inclusive).
+
+    Returns:
+        The VersionHistoryEntry with the highest version on or before the cutoff,
+        or None if no versions qualify.
+    """
+    best: Optional[VersionHistoryEntry] = None
+    best_parsed: Optional[Version] = None
+    best_str: Optional[str] = None
+
+    for entry in history:
+        published = _parse_date(entry.published_on)
+        if published is None or published > cutoff_date:
+            continue
+
+        try:
+            parsed = Version(entry.version)
+        except InvalidVersion:
+            parsed = None
+
+        if best is None:
+            best = entry
+            best_parsed = parsed
+            best_str = entry.version
+        elif parsed is not None and best_parsed is not None:
+            if parsed > best_parsed:
+                best = entry
+                best_parsed = parsed
+                best_str = entry.version
+        elif parsed is not None:
+            # New entry is parseable, old wasn't — prefer parseable
+            best = entry
+            best_parsed = parsed
+            best_str = entry.version
+        elif best_parsed is None:
+            # Both unparseable — fall back to string comparison
+            if entry.version > best_str:
+                best = entry
+                best_str = entry.version
+
+    return best
+
+
+def _parse_date(date_str: str) -> Optional[date]:
+    """Parse an ISO 8601 date or datetime string to a date object."""
+    try:
+        return datetime.fromisoformat(date_str.replace("Z", "+00:00")).date()
+    except (ValueError, AttributeError):
+        return None
