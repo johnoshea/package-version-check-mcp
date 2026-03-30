@@ -230,47 +230,23 @@ This MCP is certainly not the first one to tackle the "outdated dependency" prob
 
 ## Development
 
-### Prerequisites
-
-#### mise-en-place
-
-The MCP server depends on the `mise-en-place` package for looking up tool versions. See https://mise.jdx.dev/installing-mise.html for installation instructions.
-
-### Running the Server Manually (For Development)
-
-If you're developing or testing the MCP server locally, you can run it directly.
-
-First, **follow the Package management with Poetry -> Setup instructions** to configure your virtual environments.
-
-Next:
+Quick start:
 
 ```bash
-.poetry/bin/poetry run python -m package_version_check_mcp.main
+# Setup (Python 3.12+ required)
+python -m venv .poetry && python -m venv .venv
+.poetry/bin/pip install -r requirements-poetry.txt
+.poetry/bin/poetry sync --all-extras
+
+# Run tests
+.poetry/bin/poetry run pytest tests/test_unit.py -v           # unit tests (no network)
+.poetry/bin/poetry run pytest tests/ --ignore=tests/test_e2e.py -v  # all except e2e
+
+# Run the server
+.poetry/bin/poetry run python -m package_version_check_mcp.main           # stdio
+.poetry/bin/poetry run python -m package_version_check_mcp.main --mode=http  # HTTP on :8000
 ```
 
-Or if you have the `.venv` activated:
-
-```bash
-python src/package_version_check_mcp/main.py
-```
-
-### Package management with Poetry
-
-#### Setup
-
-On a new machine, create a venv for Poetry (in path `<project-root>/.poetry`), and one for the project itself (in path `<project-root>/.venv`), e.g. via `C:\Users\USER\AppData\Local\Programs\Python\Python312\python.exe -m venv <path>`.
-This separation is necessary to avoid dependency _conflicts_ between the project and Poetry.
-
-Using the `pip` of the Poetry venv, install Poetry via `pip install -r requirements-poetry.txt`
-
-Then, run `poetry sync --all-extras`, but make sure that either no venv is active, or the `.venv` one, but **not** the `.poetry` one (otherwise Poetry would stupidly install the dependencies into that one, unless you previously ran `poetry config virtualenvs.in-project true`). The `--all-extras` flag is required to install _development_ dependencies, such as pytest.
-
-#### Updating dependencies
-
-- When dependencies changed **from the outside**, e.g. because Renovate updated the `pyproject.toml` and `poetry.lock` file, run `poetry sync --all-extras` to update your local environment. This removes any obsolete dependencies from your `.venv` venv.
-- If **you** updated a dependency in `pyproject.toml`, run `poetry update && poetry sync --all-extras` to update the lock file and install the updated dependencies including extras.
-- To only update the **transitive** dependencies (keeping the ones in `pyproject.toml` the same), run `poetry update && poetry sync --all-extras`, which updates the lock file and installs the updates into the active venv.
-
-Make sure that either no venv is active (or the `.venv` venv is active) while running any of the above `poetry` commands.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide, including project structure, test organization, dependency management, and Docker builds.
 
 <!-- mcp-name: io.github.MShekow/package-version-check-mcp -->
