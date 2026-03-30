@@ -333,7 +333,7 @@ async def test_cache_enabled_logic(mocker: MockerFixture):
     assert mock_fetch.call_count == 1
 
     # Verify in cache
-    cache_key = (request.ecosystem, request.package_name, request.version_hint)
+    cache_key = (request.ecosystem, request.package_name, request.version_hint, None)
     assert cache_key in _version_cache
 
 
