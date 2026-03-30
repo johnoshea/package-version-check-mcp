@@ -7,6 +7,11 @@ from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.terrafor
     parse_terraform_provider_name,
     parse_terraform_module_name,
 )
+from package_version_check_mcp.get_latest_package_versions_pkg.structs import (
+    Ecosystem,
+    PackageVersionResult,
+    VersionHistoryEntry,
+)
 from package_version_check_mcp.utils.version_parser import Version, InvalidVersion
 
 
@@ -651,3 +656,34 @@ def test_version_comparison(version1, version2, expected_result, test_descriptio
         assert v1 < v2, f"Failed: {test_description} (expected v1 < v2)"
     elif expected_result == 1:
         assert v1 > v2, f"Failed: {test_description} (expected v1 > v2)"
+
+
+def test_version_history_entry_construction():
+    """Test that VersionHistoryEntry can be constructed with version and published_on."""
+    entry = VersionHistoryEntry(version="1.2.3", published_on="2026-03-10T12:00:00Z")
+    assert entry.version == "1.2.3"
+    assert entry.published_on == "2026-03-10T12:00:00Z"
+
+
+def test_package_version_result_cooldown_fields_default_none():
+    """Test that new cooldown fields default to None for backward compatibility."""
+    result = PackageVersionResult(
+        ecosystem=Ecosystem.NPM,
+        package_name="express",
+        latest_version="4.18.2",
+    )
+    assert result.cooldown_applied is None
+    assert result.actual_latest_version is None
+
+
+def test_package_version_result_cooldown_fields_set():
+    """Test that new cooldown fields can be set."""
+    result = PackageVersionResult(
+        ecosystem=Ecosystem.NPM,
+        package_name="express",
+        latest_version="4.17.1",
+        cooldown_applied=True,
+        actual_latest_version="4.18.2",
+    )
+    assert result.cooldown_applied is True
+    assert result.actual_latest_version == "4.18.2"
