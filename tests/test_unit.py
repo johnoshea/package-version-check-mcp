@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 from pytest_mock import MockerFixture
+from package_version_check_mcp.get_latest_package_versions_pkg.dispatcher import fetch_package_version, _version_cache
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.docker import determine_latest_image_tag
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.helm import fetch_helm_chartmuseum_version_history
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.maven import parse_maven_package_name
@@ -17,7 +18,9 @@ from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.terrafor
 )
 from package_version_check_mcp.get_latest_package_versions_pkg.structs import (
     Ecosystem,
+    PackageVersionRequest,
     PackageVersionResult,
+    PackageVersionError,
     VersionHistoryEntry,
 )
 from package_version_check_mcp.utils.version_parser import Version, InvalidVersion
@@ -1101,3 +1104,123 @@ async def test_fetch_nuget_version_history(mocker: MockerFixture):
     by_version = {e.version: e for e in result}
     assert by_version["1.0.0"].published_on == "2020-06-01T10:00:00+00:00"
     assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00+00:00"
+
+
+async def test_dispatcher_cooldown_supported_ecosystem(mocker: MockerFixture):
+    """Cooldown with a supported ecosystem returns the cooled-down version."""
+    request = PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+
+    mock_fetch = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_npm_version",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_fetch.return_value = PackageVersionResult(
+        ecosystem=Ecosystem.NPM,
+        package_name="express",
+        latest_version="5.0.0",
+        published_on="2026-03-25T00:00:00Z",
+    )
+
+    # Use dates far in the past so the test is date-independent
+    mock_history = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_npm_version_history",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_history.return_value = [
+        VersionHistoryEntry(version="4.0.0", published_on="2020-01-01T00:00:00Z"),
+        VersionHistoryEntry(version="4.5.0", published_on="2020-06-15T00:00:00Z"),
+        VersionHistoryEntry(version="5.0.0", published_on="9999-01-01T00:00:00Z"),  # Far future
+    ]
+
+    mocker.patch("package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.CACHE_ENABLED", False)
+    _version_cache.clear()
+
+    result = await fetch_package_version(request, cooldown_days=14)
+
+    assert isinstance(result, PackageVersionResult)
+    assert result.latest_version == "4.5.0"
+    assert result.cooldown_applied is True
+    assert result.actual_latest_version == "5.0.0"
+
+
+async def test_dispatcher_cooldown_unsupported_ecosystem(mocker: MockerFixture):
+    """Cooldown with an unsupported ecosystem falls back to latest with cooldown_applied=False."""
+    request = PackageVersionRequest(ecosystem=Ecosystem.Go, package_name="github.com/gin-gonic/gin")
+
+    mock_fetch = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_go_version",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_fetch.return_value = PackageVersionResult(
+        ecosystem=Ecosystem.Go,
+        package_name="github.com/gin-gonic/gin",
+        latest_version="v1.10.0",
+    )
+
+    mocker.patch("package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.CACHE_ENABLED", False)
+    _version_cache.clear()
+
+    result = await fetch_package_version(request, cooldown_days=14)
+
+    assert isinstance(result, PackageVersionResult)
+    assert result.latest_version == "v1.10.0"
+    assert result.cooldown_applied is False
+    assert result.actual_latest_version is None
+
+
+async def test_dispatcher_no_cooldown_requested(mocker: MockerFixture):
+    """When cooldown_days is None, existing behavior is unchanged."""
+    request = PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+
+    mock_fetch = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_npm_version",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_fetch.return_value = PackageVersionResult(
+        ecosystem=Ecosystem.NPM,
+        package_name="express",
+        latest_version="5.0.0",
+    )
+
+    mocker.patch("package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.CACHE_ENABLED", False)
+    _version_cache.clear()
+
+    result = await fetch_package_version(request, cooldown_days=None)
+
+    assert isinstance(result, PackageVersionResult)
+    assert result.latest_version == "5.0.0"
+    assert result.cooldown_applied is None
+    assert result.actual_latest_version is None
+
+
+async def test_dispatcher_cooldown_no_version_before_cutoff(mocker: MockerFixture):
+    """When no versions exist before cutoff, falls back to latest with cooldown_applied=False."""
+    request = PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+
+    mock_fetch = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_npm_version",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_fetch.return_value = PackageVersionResult(
+        ecosystem=Ecosystem.NPM,
+        package_name="express",
+        latest_version="5.0.0",
+    )
+
+    mock_history = mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.fetch_npm_version_history",
+        new_callable=mocker.AsyncMock,
+    )
+    mock_history.return_value = [
+        VersionHistoryEntry(version="5.0.0", published_on="9999-01-01T00:00:00Z"),
+    ]
+
+    mocker.patch("package_version_check_mcp.get_latest_package_versions_pkg.dispatcher.CACHE_ENABLED", False)
+    _version_cache.clear()
+
+    result = await fetch_package_version(request, cooldown_days=14)
+
+    assert isinstance(result, PackageVersionResult)
+    assert result.latest_version == "5.0.0"
+    assert result.cooldown_applied is False
+    assert result.actual_latest_version is None
