@@ -1,8 +1,16 @@
 from dataclasses import dataclass
 
 import pytest
+from pytest_mock import MockerFixture
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.docker import determine_latest_image_tag
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.helm import fetch_helm_chartmuseum_version_history
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.maven import parse_maven_package_name
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.npm import fetch_npm_version_history
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.nuget import fetch_nuget_version_history
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.php import fetch_php_version_history
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.pypi import fetch_pypi_version_history
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.rubygems import fetch_rubygems_version_history
+from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.rust import fetch_rust_version_history
 from package_version_check_mcp.get_latest_package_versions_pkg.fetchers.terraform import (
     parse_terraform_provider_name,
     parse_terraform_module_name,
@@ -786,3 +794,310 @@ def test_select_cooled_down_version_unparseable_version_skipped():
     result = select_cooled_down_version(history, date(2026, 3, 15))
     assert result is not None
     assert result.version == "1.0.0"
+
+
+# --- Version history fetcher unit tests ---
+
+
+async def test_fetch_npm_version_history(mocker: MockerFixture):
+    """NPM version history extracts all non-meta keys from the time map."""
+    mock_response_data = {
+        "dist-tags": {"latest": "2.0.0"},
+        "time": {
+            "created": "2020-01-01T00:00:00.000Z",
+            "modified": "2026-01-01T00:00:00.000Z",
+            "1.0.0": "2020-06-01T12:00:00.000Z",
+            "1.1.0": "2021-03-15T08:00:00.000Z",
+            "2.0.0": "2026-01-01T10:00:00.000Z",
+        },
+    }
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.npm.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_npm_version_history("test-package")
+
+    versions = {e.version for e in result}
+    assert versions == {"1.0.0", "1.1.0", "2.0.0"}
+    # Meta keys must be excluded
+    assert "created" not in versions
+    assert "modified" not in versions
+
+    by_version = {e.version: e for e in result}
+    assert by_version["1.0.0"].published_on == "2020-06-01T12:00:00.000Z"
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00.000Z"
+
+
+async def test_fetch_pypi_version_history(mocker: MockerFixture):
+    """PyPI version history skips releases with no files and uses the first file's upload time."""
+    mock_response_data = {
+        "info": {"version": "2.0.0"},
+        "releases": {
+            "1.0.0": [
+                {
+                    "upload_time_iso_8601": "2020-06-01T12:00:00.000000+00:00",
+                    "digests": {"sha256": "abc"},
+                }
+            ],
+            "1.1.0": [
+                {
+                    "upload_time_iso_8601": "2021-03-15T08:00:00.000000+00:00",
+                    "digests": {"sha256": "def"},
+                }
+            ],
+            "2.0.0": [
+                {
+                    "upload_time_iso_8601": "2026-01-01T10:00:00.000000+00:00",
+                    "digests": {"sha256": "ghi"},
+                }
+            ],
+            "2.1.0a1": [],  # Empty file list — should be skipped
+        },
+    }
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.pypi.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_pypi_version_history("test-package")
+
+    versions = {e.version for e in result}
+    assert versions == {"1.0.0", "1.1.0", "2.0.0"}
+    # Empty-file release must be excluded
+    assert "2.1.0a1" not in versions
+
+    by_version = {e.version: e for e in result}
+    assert by_version["1.0.0"].published_on == "2020-06-01T12:00:00.000000+00:00"
+
+
+async def test_fetch_rubygems_version_history(mocker: MockerFixture):
+    """RubyGems version history returns all versions including prereleases."""
+    mock_response_data = [
+        {"number": "2.0.0", "created_at": "2026-01-01T10:00:00.000Z", "prerelease": False},
+        {"number": "2.0.0.rc1", "created_at": "2025-12-01T10:00:00.000Z", "prerelease": True},
+        {"number": "1.0.0", "created_at": "2020-06-01T12:00:00.000Z", "prerelease": False},
+    ]
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.rubygems.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_rubygems_version_history("test-gem")
+
+    versions = {e.version for e in result}
+    # All versions including the prerelease must be returned
+    assert versions == {"2.0.0", "2.0.0.rc1", "1.0.0"}
+
+    by_version = {e.version: e for e in result}
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00.000Z"
+    assert by_version["2.0.0.rc1"].published_on == "2025-12-01T10:00:00.000Z"
+
+
+async def test_fetch_php_version_history(mocker: MockerFixture):
+    """PHP version history expands delta-encoded records and returns all versions."""
+    # Simulate delta-encoded Packagist v2 response: second record omits unchanged fields
+    mock_response_data = {
+        "packages": {
+            "vendor/package": [
+                {
+                    "version": "2.0.0",
+                    "time": "2026-01-01T10:00:00+00:00",
+                    "require": {"php": "^8.0"},
+                },
+                {
+                    "version": "1.0.0",
+                    "time": "2020-06-01T12:00:00+00:00",
+                    # require is carried forward from previous record
+                },
+            ]
+        }
+    }
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.php.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_php_version_history("vendor/package")
+
+    versions = {e.version for e in result}
+    assert versions == {"2.0.0", "1.0.0"}
+
+    by_version = {e.version: e for e in result}
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00+00:00"
+    assert by_version["1.0.0"].published_on == "2020-06-01T12:00:00+00:00"
+
+
+async def test_fetch_rust_version_history(mocker: MockerFixture):
+    """Rust version history returns all versions from the crates.io API."""
+    mock_response_data = {
+        "versions": [
+            {"num": "2.0.0", "created_at": "2026-01-01T10:00:00.000000+00:00"},
+            {"num": "1.1.0-beta.1", "created_at": "2025-11-01T08:00:00.000000+00:00"},
+            {"num": "1.0.0", "created_at": "2020-06-01T12:00:00.000000+00:00"},
+        ]
+    }
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.rust.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_rust_version_history("test-crate")
+
+    versions = {e.version for e in result}
+    assert versions == {"2.0.0", "1.1.0-beta.1", "1.0.0"}
+
+    by_version = {e.version: e for e in result}
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00.000000+00:00"
+    assert by_version["1.0.0"].published_on == "2020-06-01T12:00:00.000000+00:00"
+
+
+async def test_fetch_helm_chartmuseum_version_history(mocker: MockerFixture):
+    """Helm ChartMuseum version history returns all versions with created date, skipping entries without."""
+    chart_versions_data = [
+        {"name": "mychart", "version": "2.0.0", "created": "2026-01-01T10:00:00.000Z", "deprecated": False},
+        {"name": "mychart", "version": "1.1.0", "created": "2021-03-15T08:00:00.000Z", "deprecated": True},
+        {"name": "mychart", "version": "1.0.0", "created": "2020-06-01T12:00:00.000Z"},
+        {"name": "mychart", "version": "0.9.0"},  # No created field — should be skipped
+    ]
+
+    # Mock the streaming HTTP response
+    async def _aiter_bytes(chunk_size=8192):
+        yield b"dummy yaml content"
+
+    mock_response = mocker.MagicMock()
+    mock_response.raise_for_status = mocker.Mock()
+    mock_response.aiter_bytes = _aiter_bytes
+
+    mock_stream_ctx = mocker.AsyncMock()
+    mock_stream_ctx.__aenter__ = mocker.AsyncMock(return_value=mock_response)
+    mock_stream_ctx.__aexit__ = mocker.AsyncMock(return_value=False)
+
+    mock_client = mocker.MagicMock()
+    mock_client.stream.return_value = mock_stream_ctx
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.helm.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    # Bypass actual YAML parsing — return canned chart data directly
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.helm._extract_helm_chart_versions_memory_efficient",
+        return_value=chart_versions_data,
+    )
+
+    result = await fetch_helm_chartmuseum_version_history(
+        "https://charts.example.com", "mychart"
+    )
+
+    versions = {e.version for e in result}
+    assert versions == {"2.0.0", "1.1.0", "1.0.0"}
+    # Entry without created must be excluded
+    assert "0.9.0" not in versions
+
+    by_version = {e.version: e for e in result}
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00.000Z"
+    # Deprecated chart is still included — filtering is done upstream
+    assert "1.1.0" in by_version
+
+
+async def test_fetch_nuget_version_history(mocker: MockerFixture):
+    """NuGet version history returns all versions, filtering the 1900 placeholder date."""
+    mock_response_data = {
+        "items": [
+            {
+                "items": [
+                    {
+                        "catalogEntry": {
+                            "version": "1.0.0",
+                            "published": "2020-06-01T10:00:00+00:00",
+                        }
+                    },
+                    {
+                        "catalogEntry": {
+                            "version": "1.1.0",
+                            "published": "1900-01-01T00:00:00+00:00",  # Placeholder — should be excluded
+                        }
+                    },
+                    {
+                        "catalogEntry": {
+                            "version": "2.0.0",
+                            "published": "2026-01-01T10:00:00+00:00",
+                        }
+                    },
+                ]
+            }
+        ]
+    }
+
+    mock_response = mocker.Mock()
+    mock_response.json.return_value = mock_response_data
+    mock_response.raise_for_status = mocker.Mock()
+
+    mock_client = mocker.AsyncMock()
+    mock_client.get.return_value = mock_response
+    mock_client.__aenter__ = mocker.AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch(
+        "package_version_check_mcp.get_latest_package_versions_pkg.fetchers.nuget.httpx.AsyncClient",
+        return_value=mock_client,
+    )
+
+    result = await fetch_nuget_version_history("TestPackage")
+
+    versions = {e.version for e in result}
+    assert versions == {"1.0.0", "2.0.0"}
+    # Placeholder-date entry must be excluded
+    assert "1.1.0" not in versions
+
+    by_version = {e.version: e for e in result}
+    assert by_version["1.0.0"].published_on == "2020-06-01T10:00:00+00:00"
+    assert by_version["2.0.0"].published_on == "2026-01-01T10:00:00+00:00"

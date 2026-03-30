@@ -144,7 +144,7 @@ def select_cooled_down_version(
     """
     best: Optional[VersionHistoryEntry] = None
     best_parsed: Optional[Version] = None
-    best_str: Optional[str] = None
+    best_str: str = ""
 
     for entry in history:
         published = _parse_date(entry.published_on)
