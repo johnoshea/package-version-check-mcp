@@ -31,6 +31,13 @@ class PackageVersionRequest(BaseModel):
     version_hint: Optional[str] = None
 
 
+class VersionHistoryEntry(BaseModel):
+    """A single version with its publication date, used for cooldown selection."""
+
+    version: str
+    published_on: str  # ISO 8601 date or datetime string
+
+
 class PackageVersionResult(BaseModel):
     """Successful package version lookup result."""
 
@@ -39,6 +46,8 @@ class PackageVersionResult(BaseModel):
     latest_version: str
     digest: Optional[str] = None
     published_on: Optional[str] = None
+    cooldown_applied: Optional[bool] = None
+    actual_latest_version: Optional[str] = None
 
 
 class PackageVersionError(BaseModel):

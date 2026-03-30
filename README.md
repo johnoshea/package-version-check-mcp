@@ -80,6 +80,27 @@ To improve performance and reduce API calls to package registries, you can enabl
 
 The cache is an in-memory TTL (Time-To-Live) cache. It resets when the MCP server restarts.
 
+### Cooldown Period
+
+The `get_latest_package_versions` tool supports an optional **cooldown period** that avoids returning the absolute latest version of a package. Instead, it returns the highest version that was published at least N days ago. This gives the community and security vendors time to flag problems with new releases before your builds pull them in.
+
+For background on why cooldowns matter, see [Package Managers Need to Cool Down](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html).
+
+To use it, pass the `cooldown_days` parameter:
+
+```json
+{
+  "packages": [{"ecosystem": "npm", "package_name": "express"}],
+  "cooldown_days": 14
+}
+```
+
+With a 14-day cooldown, if the latest version of `express` was published 3 days ago, the tool returns the previous version that has been available for at least 14 days. The response includes `cooldown_applied: true` and `actual_latest_version` so the caller knows what the true latest is.
+
+**Supported ecosystems:** NPM, PyPI, RubyGems, PHP/Packagist, Rust/crates.io, Helm (ChartMuseum), NuGet
+
+**Unsupported ecosystems** (fall back to latest with `cooldown_applied: false`): Go, Dart, Swift, Docker, Helm (OCI), Terraform Provider/Module, Maven/Gradle. These registries either don't provide version history or don't include publication dates.
+
 ### Configuring Your Agent
 
 Once you've added the MCP server, you need to:
@@ -121,14 +142,17 @@ Fetches the latest versions of packages from various ecosystems.
     - For docker: tag compatibility hint (e.g., "1.36-alpine") to find the latest tag matching the same suffix pattern. If omitted, returns the latest semantic version tag.
     - For helm (OCI only): tag compatibility hint similar to Docker
     - For npm/pypi/nuget/maven_gradle/go/php/rubygems/rust/swift/dart/helm (ChartMuseum)/terraform_provider/terraform_module: not currently used
+- `cooldown_days` (optional): Number of days for the cooldown period. When provided, returns the highest version that was published at least this many days ago, rather than the absolute latest. This gives the community time to flag problems with new releases before your builds pull them in. See [Cooldown Period](#cooldown-period) below for details.
 
 **Output:**
 - `result`: Array of successful lookups with:
   - `ecosystem`: The package ecosystem (as provided)
   - `package_name`: The package name (as provided)
-  - `latest_version`: The latest version number (e.g., "1.2.4") or Docker tag
+  - `latest_version`: The latest version number (e.g., "1.2.4") or Docker tag. When cooldown is applied, this is the cooled-down version.
   - `digest`: (optional) Package digest/hash if available. For Docker, this is the manifest digest (sha256).
   - `published_on`: (optional) Publication date if available (not available for Docker)
+  - `cooldown_applied`: (optional) `true` if cooldown was applied, `false` if cooldown was requested but not supported for this ecosystem, `null` if not requested
+  - `actual_latest_version`: (optional) The true latest version, only present when `cooldown_applied` is `true`
 - `lookup_errors`: Array of errors with:
   - `ecosystem`: The package ecosystem (as provided)
   - `package_name`: The package name (as provided)
@@ -206,47 +230,23 @@ This MCP is certainly not the first one to tackle the "outdated dependency" prob
 
 ## Development
 
-### Prerequisites
-
-#### mise-en-place
-
-The MCP server depends on the `mise-en-place` package for looking up tool versions. See https://mise.jdx.dev/installing-mise.html for installation instructions.
-
-### Running the Server Manually (For Development)
-
-If you're developing or testing the MCP server locally, you can run it directly.
-
-First, **follow the Package management with Poetry -> Setup instructions** to configure your virtual environments.
-
-Next:
+Quick start:
 
 ```bash
-.poetry/bin/poetry run python -m package_version_check_mcp.main
+# Setup (Python 3.12+ required)
+python -m venv .poetry && python -m venv .venv
+.poetry/bin/pip install -r requirements-poetry.txt
+.poetry/bin/poetry sync --all-extras
+
+# Run tests
+.poetry/bin/poetry run pytest tests/test_unit.py -v           # unit tests (no network)
+.poetry/bin/poetry run pytest tests/ --ignore=tests/test_e2e.py -v  # all except e2e
+
+# Run the server
+.poetry/bin/poetry run python -m package_version_check_mcp.main           # stdio
+.poetry/bin/poetry run python -m package_version_check_mcp.main --mode=http  # HTTP on :8000
 ```
 
-Or if you have the `.venv` activated:
-
-```bash
-python src/package_version_check_mcp/main.py
-```
-
-### Package management with Poetry
-
-#### Setup
-
-On a new machine, create a venv for Poetry (in path `<project-root>/.poetry`), and one for the project itself (in path `<project-root>/.venv`), e.g. via `C:\Users\USER\AppData\Local\Programs\Python\Python312\python.exe -m venv <path>`.
-This separation is necessary to avoid dependency _conflicts_ between the project and Poetry.
-
-Using the `pip` of the Poetry venv, install Poetry via `pip install -r requirements-poetry.txt`
-
-Then, run `poetry sync --all-extras`, but make sure that either no venv is active, or the `.venv` one, but **not** the `.poetry` one (otherwise Poetry would stupidly install the dependencies into that one, unless you previously ran `poetry config virtualenvs.in-project true`). The `--all-extras` flag is required to install _development_ dependencies, such as pytest.
-
-#### Updating dependencies
-
-- When dependencies changed **from the outside**, e.g. because Renovate updated the `pyproject.toml` and `poetry.lock` file, run `poetry sync --all-extras` to update your local environment. This removes any obsolete dependencies from your `.venv` venv.
-- If **you** updated a dependency in `pyproject.toml`, run `poetry update && poetry sync --all-extras` to update the lock file and install the updated dependencies including extras.
-- To only update the **transitive** dependencies (keeping the ones in `pyproject.toml` the same), run `poetry update && poetry sync --all-extras`, which updates the lock file and installs the updates into the active venv.
-
-Make sure that either no venv is active (or the `.venv` venv is active) while running any of the above `poetry` commands.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide, including project structure, test organization, dependency management, and Docker builds.
 
 <!-- mcp-name: io.github.MShekow/package-version-check-mcp -->

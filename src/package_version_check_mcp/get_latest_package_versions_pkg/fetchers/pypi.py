@@ -1,8 +1,9 @@
 """PyPI package version fetcher."""
 
+
 import httpx
 
-from ..structs import PackageVersionResult, Ecosystem
+from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
 
 
 async def fetch_pypi_version(package_name: str) -> PackageVersionResult:
@@ -52,3 +53,34 @@ async def fetch_pypi_version(package_name: str) -> PackageVersionResult:
             digest=digest,
             published_on=published_on,
         )
+
+
+async def fetch_pypi_version_history(package_name: str) -> list[VersionHistoryEntry]:
+    """Fetch all published versions of a PyPI package with their upload dates.
+
+    Args:
+        package_name: The name of the PyPI package
+
+    Returns:
+        List of VersionHistoryEntry for all published versions with files
+
+    Raises:
+        Exception: If the package cannot be found or fetched
+    """
+    url = f"https://pypi.org/pypi/{package_name}/json"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        data = response.json()
+
+        entries = []
+        releases = data.get("releases", {})
+        for version, files in releases.items():
+            if not files:
+                continue
+            upload_time = files[0].get("upload_time_iso_8601")
+            if not upload_time:
+                continue
+            entries.append(VersionHistoryEntry(version=version, published_on=upload_time))
+        return entries

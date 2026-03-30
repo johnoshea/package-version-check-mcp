@@ -12,7 +12,7 @@ import yaml
 from docker_registry_client_async import DockerRegistryClientAsync, ImageName
 
 from .docker import get_docker_image_tags, determine_latest_image_tag
-from ..structs import PackageVersionResult, Ecosystem
+from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
 from ...utils.version_parser import Version, InvalidVersion
 
 
@@ -394,5 +394,54 @@ def _extract_helm_chart_versions_memory_efficient(yaml_path: str, chart_name: st
         if os.path.exists(tmp_file_extract.name):
             try:
                 os.remove(tmp_file_extract.name)
+            except Exception:
+                pass
+
+
+async def fetch_helm_chartmuseum_version_history(
+        registry_url: str, chart_name: str
+) -> list[VersionHistoryEntry]:
+    """Fetch all published versions of a Helm chart from a ChartMuseum registry.
+
+    Returns all versions including deprecated ones; filtering is done upstream.
+
+    Args:
+        registry_url: The base URL of the ChartMuseum registry
+        chart_name: The name of the chart
+
+    Returns:
+        List of VersionHistoryEntry for all versions that have a creation date
+
+    Raises:
+        Exception: If the chart cannot be found or fetched
+    """
+    index_url = f"{registry_url}/index.yaml"
+
+    temp_file = None
+    try:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+            async with client.stream('GET', index_url) as response:
+                response.raise_for_status()
+
+                temp_file = tempfile.NamedTemporaryFile(mode='wb', suffix='.yaml', delete=False)
+                async for chunk in response.aiter_bytes(chunk_size=8192):
+                    temp_file.write(chunk)
+                temp_file.close()
+
+        chart_versions = await asyncio.to_thread(
+            _extract_helm_chart_versions_memory_efficient, temp_file.name, chart_name
+        )
+
+        entries = []
+        for version_entry in chart_versions:
+            version = version_entry.get("version")
+            created = version_entry.get("created")
+            if version and created:
+                entries.append(VersionHistoryEntry(version=version, published_on=created))
+        return entries
+    finally:
+        if temp_file:
+            try:
+                os.unlink(temp_file.name)
             except Exception:
                 pass

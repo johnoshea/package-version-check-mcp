@@ -1,8 +1,9 @@
 """PHP/Packagist package version fetcher using the Packagist v2 API."""
 
+
 import httpx
 
-from ..structs import PackageVersionResult, Ecosystem
+from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
 from ...utils.version_parser import Version, InvalidVersion
 
 
@@ -87,3 +88,48 @@ async def fetch_php_version(package_name: str) -> PackageVersionResult:
             digest=None,  # Not returning digest as per requirements
             published_on=latest_time,
         )
+
+
+async def fetch_php_version_history(package_name: str) -> list[VersionHistoryEntry]:
+    """Fetch all published versions of a PHP/Packagist package with their publication dates.
+
+    Returns all versions including prereleases; stability filtering is done upstream.
+
+    Args:
+        package_name: The package name in 'vendor/package' format
+
+    Returns:
+        List of VersionHistoryEntry for all published versions
+
+    Raises:
+        Exception: If the package cannot be found or fetched
+    """
+    if "/" not in package_name:
+        raise ValueError(
+            f"Invalid PHP package name '{package_name}'. "
+            "Expected format: 'vendor/package' (e.g., 'monolog/monolog')"
+        )
+
+    url = f"https://repo.packagist.org/p2/{package_name}.json"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(
+            url,
+            headers={"User-Agent": "package-version-check-mcp/1.0"},
+        )
+        response.raise_for_status()
+        data = response.json()
+
+        packages = data.get("packages", {})
+        versions_list = packages.get(package_name, [])
+
+        entries = []
+        current_record: dict = {}
+        for version_data in versions_list:
+            # Expand delta-encoded record by carrying forward unchanged fields
+            current_record = {**current_record, **version_data}
+            version = current_record.get("version")
+            time = current_record.get("time")
+            if version and time:
+                entries.append(VersionHistoryEntry(version=version, published_on=time))
+        return entries

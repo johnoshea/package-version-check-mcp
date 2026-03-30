@@ -1,8 +1,9 @@
 """RubyGems package version fetcher."""
 
+
 import httpx
 
-from ..structs import PackageVersionResult, Ecosystem
+from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
 
 
 async def fetch_rubygems_version(package_name: str) -> PackageVersionResult:
@@ -40,3 +41,30 @@ async def fetch_rubygems_version(package_name: str) -> PackageVersionResult:
             digest=None,  # Not including digest as devs don't pin by digest anyway
             published_on=latest.get("created_at"),
         )
+
+
+async def fetch_rubygems_version_history(package_name: str) -> list[VersionHistoryEntry]:
+    """Fetch all published versions of a RubyGems package with their publication dates.
+
+    Returns all versions including prereleases; stability filtering is done upstream.
+
+    Args:
+        package_name: The name of the RubyGems package
+
+    Returns:
+        List of VersionHistoryEntry for all published versions
+
+    Raises:
+        Exception: If the package cannot be found or fetched
+    """
+    url = f"https://rubygems.org/api/v1/versions/{package_name}.json"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        versions = response.json()
+
+        return [
+            VersionHistoryEntry(version=v["number"], published_on=v["created_at"])
+            for v in versions
+        ]

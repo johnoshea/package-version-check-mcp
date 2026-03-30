@@ -333,5 +333,77 @@ async def test_cache_enabled_logic(mocker: MockerFixture):
     assert mock_fetch.call_count == 1
 
     # Verify in cache
-    cache_key = (request.ecosystem, request.package_name, request.version_hint)
+    cache_key = (request.ecosystem, request.package_name, request.version_hint, None)
     assert cache_key in _version_cache
+
+
+async def test_cooldown_with_npm_express(mcp_client: Client):
+    """Test cooldown with NPM express package using a large cooldown period.
+
+    With a 90-day cooldown, the returned version should be older than the absolute latest.
+    """
+    # First get the actual latest without cooldown
+    latest_result = await mcp_client.call_tool(
+        name="get_latest_package_versions",
+        arguments={
+            "packages": [
+                PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+            ],
+        }
+    )
+    latest_response = GetLatestVersionsResponse.model_validate(latest_result.structured_content)
+    assert len(latest_response.result) == 1
+    actual_latest = latest_response.result[0].latest_version
+    assert latest_response.result[0].cooldown_applied is None
+
+    # Now get with 90-day cooldown
+    cooldown_result = await mcp_client.call_tool(
+        name="get_latest_package_versions",
+        arguments={
+            "packages": [
+                PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+            ],
+            "cooldown_days": 90,
+        }
+    )
+    cooldown_response = GetLatestVersionsResponse.model_validate(cooldown_result.structured_content)
+    assert len(cooldown_response.result) == 1
+    pkg = cooldown_response.result[0]
+    assert pkg.cooldown_applied is True
+    assert pkg.actual_latest_version == actual_latest
+    assert Version(pkg.latest_version) <= Version(actual_latest)
+
+
+async def test_cooldown_with_unsupported_ecosystem(mcp_client: Client):
+    """Test cooldown with Go (unsupported) returns latest with cooldown_applied=False."""
+    result = await mcp_client.call_tool(
+        name="get_latest_package_versions",
+        arguments={
+            "packages": [
+                PackageVersionRequest(ecosystem=Ecosystem.Go, package_name="github.com/gin-gonic/gin")
+            ],
+            "cooldown_days": 14,
+        }
+    )
+    response = GetLatestVersionsResponse.model_validate(result.structured_content)
+    assert len(response.result) == 1
+    pkg = response.result[0]
+    assert pkg.cooldown_applied is False
+    assert pkg.actual_latest_version is None
+    assert pkg.latest_version is not None
+
+
+async def test_cooldown_zero_days_treated_as_no_cooldown(mcp_client: Client):
+    """Test that cooldown_days=0 is treated as no cooldown."""
+    result = await mcp_client.call_tool(
+        name="get_latest_package_versions",
+        arguments={
+            "packages": [
+                PackageVersionRequest(ecosystem=Ecosystem.NPM, package_name="express")
+            ],
+            "cooldown_days": 0,
+        }
+    )
+    response = GetLatestVersionsResponse.model_validate(result.structured_content)
+    assert len(response.result) == 1
+    assert response.result[0].cooldown_applied is None

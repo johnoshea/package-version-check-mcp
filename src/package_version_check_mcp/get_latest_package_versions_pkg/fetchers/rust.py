@@ -1,8 +1,9 @@
 """Rust/Crates.io package version fetcher."""
 
+
 import httpx
 
-from ..structs import PackageVersionResult, Ecosystem
+from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
 from ...utils.version_parser import Version, InvalidVersion
 
 
@@ -59,3 +60,30 @@ async def fetch_rust_version(package_name: str) -> PackageVersionResult:
             digest=None,  # Not including digest as per requirements
             published_on=latest.get("created_at"),
         )
+
+
+async def fetch_rust_version_history(package_name: str) -> list[VersionHistoryEntry]:
+    """Fetch all published versions of a Rust crate with their publication dates.
+
+    Returns all versions including prereleases; stability filtering is done upstream.
+
+    Args:
+        package_name: The name of the Rust crate
+
+    Returns:
+        List of VersionHistoryEntry for all published versions
+
+    Raises:
+        Exception: If the package cannot be found or fetched
+    """
+    url = f"https://crates.io/api/v1/crates/{package_name}"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        data = response.json()
+
+        return [
+            VersionHistoryEntry(version=v["num"], published_on=v["created_at"])
+            for v in data.get("versions", [])
+        ]
