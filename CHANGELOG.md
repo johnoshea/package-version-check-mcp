@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Note:** There is an automatic release GitHub workflow which regularly pushes new _patch-level_ (x.y.**z**) releases to PyPI and GHCR, whenever there are updates for the underlying dependencies used by this MCP. These patch versions do _not_ appear in this changelog!
 
+## [1.3.0] - 2026-03-29
+
+### Added
+- **Cooldown period**: `get_latest_package_versions` accepts an optional `cooldown_days` parameter that returns the highest version published at least N days ago, rather than the absolute latest. This gives the community time to flag problems with new releases before your builds pull them in. Supported by NPM, PyPI, RubyGems, PHP/Packagist, Rust/crates.io, Helm (ChartMuseum), and NuGet. Unsupported ecosystems fall back to the latest version with `cooldown_applied: false` in the response.
+
 ## [1.2.0] - 2026-02-14
 
 ### Changed
