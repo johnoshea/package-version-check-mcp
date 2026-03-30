@@ -400,7 +400,7 @@ def _extract_helm_chart_versions_memory_efficient(yaml_path: str, chart_name: st
 
 async def fetch_helm_chartmuseum_version_history(
         registry_url: str, chart_name: str
-) -> List[VersionHistoryEntry]:
+) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a Helm chart from a ChartMuseum registry.
 
     Returns all versions including deprecated ones; filtering is done upstream.

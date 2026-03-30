@@ -1,6 +1,5 @@
 """NuGet package version fetcher."""
 
-from typing import List
 
 import httpx
 
@@ -70,7 +69,7 @@ async def fetch_nuget_version(package_name: str) -> PackageVersionResult:
 _NUGET_PLACEHOLDER_DATE = "1900-01-01T00:00:00+00:00"
 
 
-async def fetch_nuget_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_nuget_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a NuGet package with their publication dates.
 
     Returns all versions including prereleases; stability filtering is done upstream.

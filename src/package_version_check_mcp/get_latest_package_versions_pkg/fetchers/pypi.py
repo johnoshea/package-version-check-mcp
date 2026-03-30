@@ -1,6 +1,5 @@
 """PyPI package version fetcher."""
 
-from typing import List
 
 import httpx
 
@@ -56,7 +55,7 @@ async def fetch_pypi_version(package_name: str) -> PackageVersionResult:
         )
 
 
-async def fetch_pypi_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_pypi_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a PyPI package with their upload dates.
 
     Args:

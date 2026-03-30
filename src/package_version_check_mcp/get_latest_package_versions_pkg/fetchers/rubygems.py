@@ -1,6 +1,5 @@
 """RubyGems package version fetcher."""
 
-from typing import List
 
 import httpx
 
@@ -44,7 +43,7 @@ async def fetch_rubygems_version(package_name: str) -> PackageVersionResult:
         )
 
 
-async def fetch_rubygems_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_rubygems_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a RubyGems package with their publication dates.
 
     Returns all versions including prereleases; stability filtering is done upstream.

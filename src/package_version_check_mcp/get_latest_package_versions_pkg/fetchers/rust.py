@@ -1,6 +1,5 @@
 """Rust/Crates.io package version fetcher."""
 
-from typing import List
 
 import httpx
 
@@ -63,7 +62,7 @@ async def fetch_rust_version(package_name: str) -> PackageVersionResult:
         )
 
 
-async def fetch_rust_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_rust_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a Rust crate with their publication dates.
 
     Returns all versions including prereleases; stability filtering is done upstream.

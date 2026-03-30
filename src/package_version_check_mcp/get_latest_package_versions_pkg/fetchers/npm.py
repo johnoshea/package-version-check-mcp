@@ -1,7 +1,5 @@
 """NPM package version fetcher."""
 
-from typing import List
-
 import httpx
 
 from ..structs import PackageVersionResult, Ecosystem, VersionHistoryEntry
@@ -43,7 +41,7 @@ async def fetch_npm_version(package_name: str) -> PackageVersionResult:
         )
 
 
-async def fetch_npm_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_npm_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of an NPM package with their publication dates.
 
     Args:

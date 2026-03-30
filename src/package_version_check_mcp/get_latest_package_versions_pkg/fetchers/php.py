@@ -1,6 +1,5 @@
 """PHP/Packagist package version fetcher using the Packagist v2 API."""
 
-from typing import List
 
 import httpx
 
@@ -91,7 +90,7 @@ async def fetch_php_version(package_name: str) -> PackageVersionResult:
         )
 
 
-async def fetch_php_version_history(package_name: str) -> List[VersionHistoryEntry]:
+async def fetch_php_version_history(package_name: str) -> list[VersionHistoryEntry]:
     """Fetch all published versions of a PHP/Packagist package with their publication dates.
 
     Returns all versions including prereleases; stability filtering is done upstream.
