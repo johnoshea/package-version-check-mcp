@@ -3,52 +3,42 @@
 ## Prerequisites
 
 - **Python 3.12+**
+- **[uv](https://docs.astral.sh/uv/)** -- Python package and project manager
 - **mise-en-place** (for `get_supported_tools` / `get_latest_tool_versions` tests) -- see [installation instructions](https://mise.jdx.dev/installing-mise.html)
 - **Docker** (only for end-to-end tests)
 
 ## Setup
 
-The project uses two separate virtual environments to avoid dependency conflicts between Poetry (the build tool) and the project itself.
-
 ```bash
-# Create both venvs
-python -m venv .poetry
-python -m venv .venv
-
-# Install Poetry into its own venv
-.poetry/bin/pip install -r requirements-poetry.txt
-
-# Install project + dev dependencies into the project venv
-.poetry/bin/poetry sync --all-extras
+# Install project + dev dependencies
+uv sync --all-extras
 ```
 
-Make sure your `.venv` is active (or no venv is active) when running `poetry` commands -- never the `.poetry` venv.
+That's it. uv handles the virtual environment and dependency resolution automatically.
 
 ## Running Tests
 
-All test commands use `.poetry/bin/poetry run` to ensure they execute inside the project venv.
-
 ```bash
 # Run all unit tests (fast, no network calls)
-.poetry/bin/poetry run pytest tests/test_unit.py -v
+uv run pytest tests/test_unit.py -v
 
 # Run a single unit test
-.poetry/bin/poetry run pytest tests/test_unit.py::test_select_cooled_down_version_basic -v
+uv run pytest tests/test_unit.py::test_select_cooled_down_version_basic -v
 
 # Run integration tests for a specific tool (hits real APIs)
-.poetry/bin/poetry run pytest tests/test_integration_get_latest_package_versions.py -v
-.poetry/bin/poetry run pytest tests/test_integration_get_github_action_versions.py -v
-.poetry/bin/poetry run pytest tests/test_integration_get_latest_tool_versions.py -v
-.poetry/bin/poetry run pytest tests/test_integration_get_supported_tools.py -v
+uv run pytest tests/test_integration_get_latest_package_versions.py -v
+uv run pytest tests/test_integration_get_github_action_versions.py -v
+uv run pytest tests/test_integration_get_latest_tool_versions.py -v
+uv run pytest tests/test_integration_get_supported_tools.py -v
 
 # Run tests matching a keyword
-.poetry/bin/poetry run pytest tests/test_unit.py -k "cooldown" -v
+uv run pytest tests/test_unit.py -k "cooldown" -v
 
 # Run everything (unit + integration, excludes e2e)
-.poetry/bin/poetry run pytest tests/ --ignore=tests/test_e2e.py -v
+uv run pytest tests/ --ignore=tests/test_e2e.py -v
 
 # Run end-to-end tests (requires Docker)
-.poetry/bin/poetry run pytest tests/test_e2e.py -v
+uv run pytest tests/test_e2e.py -v
 ```
 
 ### Test structure
@@ -70,10 +60,10 @@ All test commands use `.poetry/bin/poetry run` to ensure they execute inside the
 
 ```bash
 # stdio mode (for MCP clients)
-.poetry/bin/poetry run python -m package_version_check_mcp.main
+uv run python -m package_version_check_mcp.main
 
 # HTTP mode (for browser/curl testing)
-.poetry/bin/poetry run python -m package_version_check_mcp.main --mode=http
+uv run python -m package_version_check_mcp.main --mode=http
 # Server starts on http://0.0.0.0:8000
 ```
 
@@ -94,11 +84,21 @@ src/package_version_check_mcp/
     version_parser.py                  # Vendored version parser (from Python packaging lib)
 ```
 
-## Updating Dependencies
+## Managing Dependencies
 
-- **External update** (e.g. Renovate updated `pyproject.toml`): `poetry sync --all-extras`
-- **You updated a dependency**: `poetry update && poetry sync --all-extras`
-- **Update transitive deps only**: `poetry update && poetry sync --all-extras`
+```bash
+# Add a dependency
+uv add <package>
+
+# Add a dev dependency
+uv add --optional dev <package>
+
+# Update all dependencies
+uv lock --upgrade && uv sync --all-extras
+
+# Update a specific dependency
+uv lock --upgrade-package <package> && uv sync --all-extras
+```
 
 ## Building the Docker Image
 

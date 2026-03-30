@@ -9,21 +9,19 @@ MCP (Model Context Protocol) server that provides AI coding agents with up-to-da
 ## Commands
 
 ```bash
-# Install dependencies (requires Python 3.12+)
-python -m venv .poetry && python -m venv .venv
-.poetry/bin/pip install -r requirements-poetry.txt
-.poetry/bin/poetry sync --all-extras
+# Install dependencies (requires Python 3.12+ and uv)
+uv sync --all-extras
 
 # Run all tests
-.poetry/bin/poetry run pytest
+uv run pytest
 
 # Run a specific test file or test
-.poetry/bin/poetry run pytest tests/test_unit.py -v
-.poetry/bin/poetry run pytest tests/test_integration_get_latest_package_versions.py::test_get_latest_package_versions_success -v
+uv run pytest tests/test_unit.py -v
+uv run pytest tests/test_integration_get_latest_package_versions.py::test_get_latest_package_versions_success -v
 
 # Run the MCP server
-python -m package_version_check_mcp.main              # stdio mode
-python -m package_version_check_mcp.main --mode=http   # HTTP mode on port 8000
+uv run python -m package_version_check_mcp.main              # stdio mode
+uv run python -m package_version_check_mcp.main --mode=http   # HTTP mode on port 8000
 
 # Build Docker image
 docker build -t package-version-check-mcp .

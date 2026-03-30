@@ -233,18 +233,16 @@ This MCP is certainly not the first one to tackle the "outdated dependency" prob
 Quick start:
 
 ```bash
-# Setup (Python 3.12+ required)
-python -m venv .poetry && python -m venv .venv
-.poetry/bin/pip install -r requirements-poetry.txt
-.poetry/bin/poetry sync --all-extras
+# Setup (Python 3.12+ and uv required)
+uv sync --all-extras
 
 # Run tests
-.poetry/bin/poetry run pytest tests/test_unit.py -v           # unit tests (no network)
-.poetry/bin/poetry run pytest tests/ --ignore=tests/test_e2e.py -v  # all except e2e
+uv run pytest tests/test_unit.py -v           # unit tests (no network)
+uv run pytest tests/ --ignore=tests/test_e2e.py -v  # all except e2e
 
 # Run the server
-.poetry/bin/poetry run python -m package_version_check_mcp.main           # stdio
-.poetry/bin/poetry run python -m package_version_check_mcp.main --mode=http  # HTTP on :8000
+uv run python -m package_version_check_mcp.main           # stdio
+uv run python -m package_version_check_mcp.main --mode=http  # HTTP on :8000
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide, including project structure, test organization, dependency management, and Docker builds.

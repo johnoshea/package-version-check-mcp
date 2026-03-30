@@ -1,6 +1,6 @@
 [project]
 name = "package-version-check-mcp"
-version = "1.2.0"
+version = "1.3.0"
 description = "A MCP server that returns the current, up-to-date version of packages you use as dependencies in a variety of ecosystems, such as Python, NPM, Go, or GitHub Actions"
 authors = [
     {name = "Marius Shekow"}
@@ -31,23 +31,20 @@ Issues = "https://github.com/MShekow/package-version-check-mcp/issues"
 [project.scripts]
 package-version-check-mcp = "package_version_check_mcp.main:main"
 
-[tool.poetry]
-package-mode = true
-packages = [{include = "package_version_check_mcp", from = "src"}]
-
 [project.optional-dependencies]
 dev = [
     "pytest==9.0.2",
     "pytest-asyncio==1.3.0",
-    "testcontainers==4.14.2",
+    "testcontainers>=4.14.0",
     "pytest-mock==3.15.1"
 ]
 
 [tool.pytest.ini_options]
-# This eliminates the need to decorate every async test with @pytest.mark.asyncio
 asyncio_mode = "auto"
 
-
 [build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/package_version_check_mcp"]

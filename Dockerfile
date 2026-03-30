@@ -13,13 +13,10 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-RUN python -m venv .venv
-RUN python -m venv /tmp/poetry
-COPY requirements-poetry.txt /tmp/
-RUN /tmp/poetry/bin/pip install --no-cache-dir -r /tmp/requirements-poetry.txt
-RUN /tmp/poetry/bin/poetry config virtualenvs.in-project true
-COPY pyproject.toml poetry.lock ./
-RUN /tmp/poetry/bin/poetry install --no-interaction --no-ansi --no-root --only main
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src/ ./src/
 
